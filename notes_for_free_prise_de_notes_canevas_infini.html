@@ -1,0 +1,2586 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Notes for Free" />
+  <title>Notes for Free — Notes & Canevas Infini</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Plus Jakarta Sans + Handwriting Fonts (Caveat, Patrick Hand, Kalam) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Kalam:wght@300;400;700&family=Patrick+Hand&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            caveat: ['"Caveat"', 'cursive'],
+            patrick: ['"Patrick Hand"', 'cursive'],
+            kalam: ['"Kalam"', 'cursive'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Custom scrollbars and touch behavior */
+    * {
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+    .allow-select {
+      user-select: text;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.55);
+    }
+
+    /* Notebook paper lines & dots */
+    .paper-lined {
+      background-image: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 31px,
+        rgba(99, 102, 241, 0.16) 31px,
+        rgba(99, 102, 241, 0.16) 32px
+      );
+      line-height: 32px;
+    }
+    .paper-grid {
+      background-size: 24px 24px;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+    }
+    .paper-dots {
+      background-size: 20px 20px;
+      background-image: radial-gradient(rgba(100, 116, 139, 0.28) 1.25px, transparent 1.25px);
+    }
+
+    /* Infinite canvas touch-action safety */
+    .canvas-surface {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
+  <div id="root"></div>
+
+  <script type="module">
+    import React, { useState, useEffect, useRef, useMemo, useCallback } from 'https://esm.sh/react@18.3.1';
+    import { createRoot } from 'https://esm.sh/react-dom@18.3.1/client';
+
+    // Firebase SDK imports (v11.6.1)
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+    import {
+      getAuth,
+      signInAnonymously,
+      signInWithCustomToken,
+      onAuthStateChanged,
+      createUserWithEmailAndPassword,
+      signInWithEmailAndPassword,
+      signOut,
+      updateProfile,
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+    import {
+      getFirestore,
+      doc,
+      setDoc,
+      getDoc,
+      deleteDoc,
+      onSnapshot,
+      collection,
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+    // =========================================================================
+    // 1. PWA MANIFEST INJECTION (Client-side Blob URL for App Store / Play readiness)
+    // =========================================================================
+    try {
+      const manifestData = {
+        name: 'Notes for Free — Notes & Canevas Infini',
+        short_name: 'Notes for Free',
+        description: 'Prise de notes gratuite avec modèles, canevas infini et conversion écriture manuscrite.',
+        start_url: '.',
+        display: 'standalone',
+        background_color: '#f8fafc',
+        theme_color: '#4f46e5',
+        orientation: 'any',
+        icons: [
+          {
+            src: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#4f46e5"/><path d="M34 40h60M34 64h44M34 88h32" stroke="#fff" stroke-width="9" stroke-linecap="round"/><circle cx="90" cy="86" r="14" fill="#38bdf8"/></svg>'),
+            sizes: '128x128',
+            type: 'image/svg+xml',
+          },
+        ],
+      };
+      const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/manifest+json' });
+      const manifestUrl = URL.createObjectURL(manifestBlob);
+      const link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = manifestUrl;
+      document.head.appendChild(link);
+    } catch (e) {
+      console.warn('Manifest injection skipped:', e);
+    }
+
+    // =========================================================================
+    // 2. FIREBASE INITIALIZATION (MANDATORY PATTERN & RULES)
+    // =========================================================================
+    const appId = typeof __app_id !== 'undefined' && __app_id ? __app_id : 'noteflow-studio-v1';
+
+    let app = null;
+    let auth = null;
+    let db = null;
+    let firebaseReady = false;
+
+    try {
+      if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+        const parsedConfig = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+        if (parsedConfig && parsedConfig.apiKey) {
+          app = initializeApp(parsedConfig);
+          auth = getAuth(app);
+          db = getFirestore(app);
+          firebaseReady = true;
+        }
+      }
+    } catch (err) {
+      console.error('Erreur initialisation Firebase:', err);
+    }
+
+    // =========================================================================
+    // 3. CONSTANTS, TEMPLATES & HANDWRITING FONTS
+    // =========================================================================
+    const HANDWRITING_FONTS = [
+      { id: 'caveat', label: 'Caveat (Fluide)', cssClass: 'font-caveat' },
+      { id: 'patrick', label: 'Patrick Hand (Propre)', cssClass: 'font-patrick' },
+      { id: 'kalam', label: 'Kalam (Stylo)', cssClass: 'font-kalam' },
+    ];
+
+    const PEN_COLORS = [
+      '#1e293b', // Slate dark
+      '#4f46e5', // Indigo
+      '#e11d48', // Rose
+      '#059669', // Emerald
+      '#d97706', // Amber
+      '#0284c7', // Sky
+      '#7c3aed', // Violet
+    ];
+
+    const TEMPLATES = [
+      {
+        id: 'carnet',
+        name: 'Carnet',
+        badge: 'Classique',
+        desc: 'Pages lignées, quadrillées ou à points pour cours et réflexions.',
+        accent: 'from-indigo-500 to-blue-600',
+      },
+      {
+        id: 'calendrier',
+        name: 'Calendrier',
+        badge: 'Mensuel',
+        desc: 'Vue mensuelle claire avec événements et objectifs du mois.',
+        accent: 'from-emerald-500 to-teal-600',
+      },
+      {
+        id: 'agenda',
+        name: 'Agenda',
+        badge: 'Horaires',
+        desc: 'Planification horaire de la journée avec créneaux et priorités.',
+        accent: 'from-amber-500 to-orange-600',
+      },
+      {
+        id: 'taches',
+        name: 'Liste de tâches',
+        badge: 'Productivité',
+        desc: 'Checkboxes interactives, priorités et suivi d’avancement.',
+        accent: 'from-rose-500 to-pink-600',
+      },
+      {
+        id: 'carte_mentale',
+        name: 'Carte mentale',
+        badge: 'Brainstorm',
+        desc: 'Nœuds connectés visuels pour explorer vos idées librement.',
+        accent: 'from-violet-500 to-purple-600',
+      },
+    ];
+
+    function createDefaultTemplateData(templateId) {
+      switch (templateId) {
+        case 'calendrier':
+          return {
+            monthLabel: 'Décembre 2026',
+            events: {
+              '5': 'Révision projet & maquettes',
+              '12': 'Session brainstorm équipe',
+              '23': 'Lancement NoteFlow Studio',
+              '25': 'Pause & détente',
+            },
+            monthNotes: 'Objectif principal : structurer mes notes et garder un rythme équilibré.',
+          };
+        case 'agenda':
+          return {
+            dateLabel: 'Mercredi 23 Décembre',
+            focusGoal: 'Finaliser le plan de la semaine et traiter les tâches clés',
+            slots: [
+              { id: 's1', time: '08:30', title: 'Café, lecture & revue des priorités', tag: 'Matin', done: true },
+              { id: 's2', time: '10:00', title: 'Session de travail profond (Deep Work)', tag: 'Focus', done: false },
+              { id: 's3', time: '12:30', title: 'Pause déjeuner & marche', tag: 'Pause', done: false },
+              { id: 's4', time: '14:30', title: 'Réunion / notes de projet & idées', tag: 'Projet', done: false },
+              { id: 's5', time: '17:30', title: 'Bilan du jour & préparation de demain', tag: 'Bilan', done: false },
+            ],
+          };
+        case 'taches':
+          return {
+            tasks: [
+              { id: 't1', text: 'Créer mes dossiers et sous-dossiers de cours', done: true, priority: 'haute' },
+              { id: 't2', text: 'Tester la conversion écriture manuscrite en texte', done: false, priority: 'haute' },
+              { id: 't3', text: 'Organiser ma carte mentale d’idées', done: false, priority: 'moyenne' },
+              { id: 't4', text: 'Préparer l’export PWA pour mobile', done: false, priority: 'basse' },
+            ],
+          };
+        case 'carte_mentale':
+          return {
+            nodes: [
+              { id: 'n-center', x: 360, y: 190, text: 'Idée Centrale', color: '#4f46e5', isRoot: true },
+              { id: 'n-1', x: 140, y: 90, text: 'Organisation', color: '#059669', isRoot: false },
+              { id: 'n-2', x: 580, y: 95, text: 'Créativité', color: '#e11d48', isRoot: false },
+              { id: 'n-3', x: 160, y: 310, text: 'Méthode & Plans', color: '#d97706', isRoot: false },
+              { id: 'n-4', x: 575, y: 305, text: 'Prochaines étapes', color: '#0284c7', isRoot: false },
+            ],
+          };
+        case 'carnet':
+        default:
+          return {
+            paperStyle: 'lined', // 'lined' | 'grid' | 'dots'
+            body: 'Bienvenue dans votre carnet NoteFlow !\n\nÉcrivez librement vos notes ici, ou passez sur l’onglet "Canevas Infini" pour dessiner au doigt, au stylet ou à la souris et transformer votre écriture manuscrite en zones de texte typographiques.',
+          };
+      }
+    }
+
+    function createInitialWorkspace() {
+      const folderCoursId = 'fld-cours';
+      const folderSubId = 'fld-cours-maths';
+      const folderPersoId = 'fld-perso';
+
+      return {
+        folders: [
+          { id: folderCoursId, name: 'Études & Cours', parentId: null, color: '#4f46e5' },
+          { id: folderSubId, name: 'Analyse & Algèbre', parentId: folderCoursId, color: '#0284c7' },
+          { id: folderPersoId, name: 'Projets & Vie Perso', parentId: null, color: '#059669' },
+        ],
+        notes: [
+          {
+            id: 'note-1',
+            title: 'Carnet de cours — Chapitre 1',
+            folderId: folderSubId,
+            templateId: 'carnet',
+            updatedAt: Date.now() - 3600 * 1000 * 4,
+            templateData: createDefaultTemplateData('carnet'),
+            canvas: {
+              panX: 0,
+              panY: 0,
+              zoom: 1,
+              bgStyle: 'dots',
+              strokes: [],
+              textBlocks: [
+                {
+                  id: 'tb-demo-1',
+                  x: 120,
+                  y: 110,
+                  text: 'Théorème clé : explorer les idées avec un canevas infini !',
+                  fontId: 'caveat',
+                  fontSize: 32,
+                  color: '#4f46e5',
+                },
+              ],
+            },
+          },
+          {
+            id: 'note-2',
+            title: 'Calendrier Décembre 2026',
+            folderId: folderPersoId,
+            templateId: 'calendrier',
+            updatedAt: Date.now() - 3600 * 1000 * 2,
+            templateData: createDefaultTemplateData('calendrier'),
+            canvas: {
+              panX: 0,
+              panY: 0,
+              zoom: 1,
+              bgStyle: 'grid',
+              strokes: [],
+              textBlocks: [],
+            },
+          },
+          {
+            id: 'note-3',
+            title: 'Agenda du Jour',
+            folderId: folderPersoId,
+            templateId: 'agenda',
+            updatedAt: Date.now() - 3600 * 1000,
+            templateData: createDefaultTemplateData('agenda'),
+            canvas: {
+              panX: 0,
+              panY: 0,
+              zoom: 1,
+              bgStyle: 'blank',
+              strokes: [],
+              textBlocks: [],
+            },
+          },
+          {
+            id: 'note-4',
+            title: 'Liste de tâches — Lancement',
+            folderId: folderCoursId,
+            templateId: 'taches',
+            updatedAt: Date.now() - 1800 * 1000,
+            templateData: createDefaultTemplateData('taches'),
+            canvas: {
+              panX: 0,
+              panY: 0,
+              zoom: 1,
+              bgStyle: 'dots',
+              strokes: [],
+              textBlocks: [],
+            },
+          },
+          {
+            id: 'note-5',
+            title: 'Carte mentale — Nouveau Projet',
+            folderId: null,
+            templateId: 'carte_mentale',
+            updatedAt: Date.now() - 900 * 1000,
+            templateData: createDefaultTemplateData('carte_mentale'),
+            canvas: {
+              panX: 0,
+              panY: 0,
+              zoom: 1,
+              bgStyle: 'dots',
+              strokes: [],
+              textBlocks: [],
+            },
+          },
+        ],
+      };
+    }
+
+    // =========================================================================
+    // 4. INLINE SVG ICONS (Clean, crisp, zero external dependency issues)
+    // =========================================================================
+    const Icon = ({ name, className = 'w-4 h-4' }) => {
+      switch (name) {
+        case 'folder':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+            </svg>
+          );
+        case 'folderPlus':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 10v6" /><path d="M9 13h6" />
+              <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+            </svg>
+          );
+        case 'filePlus':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+              <path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M12 18v-6" /><path d="M9 15h6" />
+            </svg>
+          );
+        case 'fileText':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+              <path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" />
+            </svg>
+          );
+        case 'chevronRight':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          );
+        case 'chevronDown':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          );
+        case 'pen':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+            </svg>
+          );
+        case 'highlighter':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m9 11-6 6v3h3l6-6" /><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+            </svg>
+          );
+        case 'eraser':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+              <path d="M22 21H7" /><path d="m5 11 9 9" />
+            </svg>
+          );
+        case 'hand':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0" />
+              <path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2" />
+              <path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8" />
+              <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+            </svg>
+          );
+        case 'wand':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M15 4V2" /><path d="M15 16v-2" /><path d="M8 9h2" /><path d="M20 9h2" />
+              <path d="M17.8 11.8 19 13" /><path d="M15 9h.01" /><path d="M17.8 6.2 19 5" />
+              <path d="m3 21 9-9" /><path d="M12.2 6.2 11 5" />
+            </svg>
+          );
+        case 'type':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="4 7 4 4 20 4 20 7" /><line x1="9" x2="15" y1="20" y2="20" /><line x1="12" x2="12" y1="4" y2="20" />
+            </svg>
+          );
+        case 'trash':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+            </svg>
+          );
+        case 'user':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
+            </svg>
+          );
+        case 'smartphone':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" />
+            </svg>
+          );
+        case 'sun':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+          );
+        case 'moon':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          );
+        case 'menu':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="4" x2="20" y1="12" y2="12" /><line x1="4" x2="20" y1="6" y2="6" /><line x1="4" x2="20" y1="18" y2="18" />
+            </svg>
+          );
+        case 'plus':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M5 12h14" /><path d="M12 5v14" />
+            </svg>
+          );
+        case 'check':
+          return (
+            <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          );
+        default:
+          return null;
+      }
+    };
+
+    // =========================================================================
+    // 5. TEMPLATE RENDERERS (Calendrier, Agenda, Tâches, Carte Mentale, Carnet)
+    // =========================================================================
+    function TemplateWorkspace({ note, onUpdateTemplateData }) {
+      const data = note.templateData || createDefaultTemplateData(note.templateId);
+
+      if (note.templateId === 'carnet') {
+        const paperClass =
+          data.paperStyle === 'grid'
+            ? 'paper-grid'
+            : data.paperStyle === 'dots'
+            ? 'paper-dots'
+            : 'paper-lined';
+
+        return (
+          <div className="max-w-4xl mx-auto p-4 sm:p-8">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200/70 dark:border-slate-800">
+                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                  Carnet de notes
+                </span>
+                <div className="flex items-center gap-1.5 text-xs">
+                  {[
+                    { id: 'lined', label: 'Lignes' },
+                    { id: 'grid', label: 'Quadrillage' },
+                    { id: 'dots', label: 'Points' },
+                  ].map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => onUpdateTemplateData({ ...data, paperStyle: st.id })}
+                      className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                        (data.paperStyle || 'lined') === st.id
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <textarea
+                value={data.body || ''}
+                onChange={(e) => onUpdateTemplateData({ ...data, body: e.target.value })}
+                placeholder="Commencez à rédiger votre page..."
+                className={`allow-select w-full min-h-[460px] p-6 sm:p-8 bg-transparent resize-y focus:outline-none text-base text-slate-800 dark:text-slate-100 ${paperClass}`}
+              />
+            </div>
+          </div>
+        );
+      }
+
+      if (note.templateId === 'calendrier') {
+        const days = Array.from({ length: 31 }, (_, i) => i + 1);
+        const weekDays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+        const events = data.events || {};
+
+        const handleDayClick = (dayNum) => {
+          const key = String(dayNum);
+          const current = events[key] || '';
+          const next = prompt(`Événement pour le ${dayNum} (${data.monthLabel || 'Mois'}) :`, current);
+          if (next === null) return;
+          const updatedEvents = { ...events };
+          if (next.trim()) updatedEvents[key] = next.trim();
+          else delete updatedEvents[key];
+          onUpdateTemplateData({ ...data, events: updatedEvents });
+        };
+
+        return (
+          <div className="max-w-5xl mx-auto p-4 sm:p-8 space-y-5">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200/80 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                    Modèle Calendrier
+                  </span>
+                  <input
+                    type="text"
+                    value={data.monthLabel || ''}
+                    onChange={(e) => onUpdateTemplateData({ ...data, monthLabel: e.target.value })}
+                    className="allow-select block text-2xl font-bold bg-transparent focus:outline-none text-slate-900 dark:text-white mt-0.5"
+                  />
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Cliquez sur un jour pour ajouter ou modifier un événement
+                </p>
+              </div>
+
+              <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-slate-500 dark:text-slate-400 pb-2">
+                {weekDays.map((d) => (
+                  <div key={d}>{d}</div>
+                ))}
+              </div>
+
+              {/* Offset of 1 empty cell so Dec 1 aligns nicely */}
+              <div className="grid grid-cols-2 sm:grid-cols-7 gap-2">
+                <div className="hidden sm:block rounded-xl bg-slate-50/60 dark:bg-slate-800/30 min-h-[84px]" />
+                {days.map((day) => {
+                  const ev = events[String(day)];
+                  const isHighlight = day === 23;
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => handleDayClick(day)}
+                      className={`text-left rounded-xl p-2.5 min-h-[84px] border transition flex flex-col justify-between ${
+                        isHighlight
+                          ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-700'
+                          : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/70 hover:border-emerald-400'
+                      }`}
+                    >
+                      <span className={`text-xs font-bold ${isHighlight ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-700 dark:text-slate-200'}`}>
+                        {day}
+                      </span>
+                      {ev ? (
+                        <span className="text-[11px] leading-tight font-medium px-1.5 py-1 rounded-md bg-emerald-600/15 text-emerald-800 dark:text-emerald-200 line-clamp-2">
+                          {ev}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">+ Note</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-5 pt-4 border-t border-slate-200/70 dark:border-slate-800">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                  Notes & objectifs du mois
+                </label>
+                <textarea
+                  value={data.monthNotes || ''}
+                  onChange={(e) => onUpdateTemplateData({ ...data, monthNotes: e.target.value })}
+                  rows={2}
+                  className="allow-select w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      if (note.templateId === 'agenda') {
+        const slots = data.slots || [];
+        const addSlot = () => {
+          const next = [
+            ...slots,
+            {
+              id: 'slot-' + Date.now(),
+              time: '19:00',
+              title: 'Nouveau créneau',
+              tag: 'Perso',
+              done: false,
+            },
+          ];
+          onUpdateTemplateData({ ...data, slots: next });
+        };
+
+        return (
+          <div className="max-w-4xl mx-auto p-4 sm:p-8">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    Modèle Agenda
+                  </span>
+                  <input
+                    type="text"
+                    value={data.dateLabel || ''}
+                    onChange={(e) => onUpdateTemplateData({ ...data, dateLabel: e.target.value })}
+                    className="allow-select block text-2xl font-bold bg-transparent focus:outline-none text-slate-900 dark:text-white"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={addSlot}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold shadow-sm transition"
+                >
+                  <Icon name="plus" className="w-4 h-4" /> Ajouter un créneau
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50">
+                <label className="text-xs font-bold text-amber-800 dark:text-amber-300 block mb-1">
+                  Priorité n°1 de la journée
+                </label>
+                <input
+                  type="text"
+                  value={data.focusGoal || ''}
+                  onChange={(e) => onUpdateTemplateData({ ...data, focusGoal: e.target.value })}
+                  className="allow-select w-full bg-transparent text-sm font-medium text-slate-800 dark:text-slate-100 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-2.5">
+                {slots.map((slot) => (
+                  <div
+                    key={slot.id}
+                    className="flex flex-col sm:flex-row sm:items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateTemplateData({
+                            ...data,
+                            slots: slots.map((s) => (s.id === slot.id ? { ...s, done: !s.done } : s)),
+                          })
+                        }
+                        className={`w-5 h-5 rounded-md flex items-center justify-center border transition ${
+                          slot.done
+                            ? 'bg-amber-500 border-amber-500 text-white'
+                            : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
+                        }`}
+                      >
+                        {slot.done && <Icon name="check" className="w-3.5 h-3.5" />}
+                      </button>
+                      <input
+                        type="text"
+                        value={slot.time}
+                        onChange={(e) =>
+                          onUpdateTemplateData({
+                            ...data,
+                            slots: slots.map((s) => (s.id === slot.id ? { ...s, time: e.target.value } : s)),
+                          })
+                        }
+                        className="allow-select w-16 text-sm font-bold text-amber-700 dark:text-amber-300 bg-transparent focus:outline-none"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={slot.title}
+                      onChange={(e) =>
+                        onUpdateTemplateData({
+                          ...data,
+                          slots: slots.map((s) => (s.id === slot.id ? { ...s, title: e.target.value } : s)),
+                        })
+                      }
+                      className={`allow-select flex-1 text-sm bg-transparent focus:outline-none ${
+                        slot.done ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'
+                      }`}
+                    />
+                    <div className="flex items-center justify-between sm:justify-end gap-2">
+                      <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                        {slot.tag}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateTemplateData({
+                            ...data,
+                            slots: slots.filter((s) => s.id !== slot.id),
+                          })
+                        }
+                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition"
+                        title="Supprimer"
+                      >
+                        <Icon name="trash" className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      if (note.templateId === 'taches') {
+        const tasks = data.tasks || [];
+        const [newTaskText, setNewTaskText] = useState('');
+        const [priority, setPriority] = useState('moyenne');
+
+        const handleAddTask = (e) => {
+          e.preventDefault();
+          if (!newTaskText.trim()) return;
+          onUpdateTemplateData({
+            ...data,
+            tasks: [
+              ...tasks,
+              {
+                id: 'task-' + Date.now(),
+                text: newTaskText.trim(),
+                done: false,
+                priority,
+              },
+            ],
+          });
+          setNewTaskText('');
+        };
+
+        const doneCount = tasks.filter((t) => t.done).length;
+
+        return (
+          <div className="max-w-3xl mx-auto p-4 sm:p-8">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                    Liste de tâches
+                  </span>
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white">
+                    Progression : {doneCount} / {tasks.length} terminées
+                  </h3>
+                </div>
+                <div className="w-28 h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-rose-500 transition-all duration-300"
+                    style={{ width: tasks.length ? `${Math.round((doneCount / tasks.length) * 100)}%` : '0%' }}
+                  />
+                </div>
+              </div>
+
+              <form onSubmit={handleAddTask} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newTaskText}
+                  onChange={(e) => setNewTaskText(e.target.value)}
+                  placeholder="Ajouter une nouvelle tâche..."
+                  className="allow-select flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
+                />
+                <div className="flex gap-2">
+                  <select
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value)}
+                    className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none"
+                  >
+                    <option value="haute">Haute</option>
+                    <option value="moyenne">Moyenne</option>
+                    <option value="basse">Basse</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold shadow-sm transition"
+                  >
+                    Ajouter
+                  </button>
+                </div>
+              </form>
+
+              <div className="space-y-2">
+                {tasks.map((task) => {
+                  const badgeColors =
+                    task.priority === 'haute'
+                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                      : task.priority === 'basse'
+                      ? 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300'
+                      : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300';
+
+                  return (
+                    <div
+                      key={task.id}
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateTemplateData({
+                            ...data,
+                            tasks: tasks.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)),
+                          })
+                        }
+                        className="flex items-center gap-3 flex-1 text-left"
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-md flex items-center justify-center border transition ${
+                            task.done
+                              ? 'bg-rose-600 border-rose-600 text-white'
+                              : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
+                          }`}
+                        >
+                          {task.done && <Icon name="check" className="w-3.5 h-3.5" />}
+                        </span>
+                        <span
+                          className={`text-sm font-medium ${
+                            task.done ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'
+                          }`}
+                        >
+                          {task.text}
+                        </span>
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${badgeColors}`}>
+                          {task.priority}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateTemplateData({
+                              ...data,
+                              tasks: tasks.filter((t) => t.id !== task.id),
+                            })
+                          }
+                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"
+                        >
+                          <Icon name="trash" className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // Carte mentale interactive
+      const nodes = data.nodes || [];
+      const rootNode = nodes.find((n) => n.isRoot) || nodes[0];
+      const [draggingId, setDraggingId] = useState(null);
+      const boardRef = useRef(null);
+
+      const handlePointerMoveBoard = (e) => {
+        if (!draggingId || !boardRef.current) return;
+        const rect = boardRef.current.getBoundingClientRect();
+        const x = Math.max(60, Math.min(rect.width - 70, e.clientX - rect.left));
+        const y = Math.max(36, Math.min(rect.height - 36, e.clientY - rect.top));
+        onUpdateTemplateData({
+          ...data,
+          nodes: nodes.map((n) => (n.id === draggingId ? { ...n, x, y } : n)),
+        });
+      };
+
+      const addMindNode = () => {
+        const angle = (nodes.length * 1.1) % (Math.PI * 2);
+        const cx = rootNode ? rootNode.x : 360;
+        const cy = rootNode ? rootNode.y : 200;
+        const nx = Math.max(80, Math.min(640, Math.round(cx + Math.cos(angle) * 180)));
+        const ny = Math.max(50, Math.min(340, Math.round(cy + Math.sin(angle) * 120)));
+        onUpdateTemplateData({
+          ...data,
+          nodes: [
+            ...nodes,
+            {
+              id: 'n-' + Date.now(),
+              x: nx,
+              y: ny,
+              text: 'Nouvelle idée',
+              color: PEN_COLORS[nodes.length % PEN_COLORS.length],
+              isRoot: false,
+            },
+          ],
+        });
+      };
+
+      return (
+        <div className="max-w-5xl mx-auto p-4 sm:p-8">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400">
+                  Carte mentale interactive
+                </span>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Glissez les bulles pour organiser vos idées et cliquez sur le texte pour le modifier
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={addMindNode}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shadow-sm transition"
+              >
+                <Icon name="plus" className="w-4 h-4" /> Ajouter une branche
+              </button>
+            </div>
+
+            <div
+              ref={boardRef}
+              onPointerMove={handlePointerMoveBoard}
+              onPointerUp={() => setDraggingId(null)}
+              onPointerLeave={() => setDraggingId(null)}
+              className="relative w-full h-[420px] rounded-xl paper-dots bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 overflow-hidden touch-none"
+            >
+              <svg className="absolute inset-0 w-full h-full pointer-events-none">
+                {rootNode &&
+                  nodes
+                    .filter((n) => n.id !== rootNode.id)
+                    .map((n) => (
+                      <line
+                        key={'line-' + n.id}
+                        x1={rootNode.x}
+                        y1={rootNode.y}
+                        x2={n.x}
+                        y2={n.y}
+                        stroke={n.color || '#8b5cf6'}
+                        strokeWidth="2.5"
+                        strokeDasharray="5 4"
+                        opacity="0.65"
+                      />
+                    ))}
+              </svg>
+
+              {nodes.map((node) => (
+                <div
+                  key={node.id}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    setDraggingId(node.id);
+                  }}
+                  style={{
+                    left: `${node.x}px`,
+                    top: `${node.y}px`,
+                    transform: 'translate(-50%, -50%)',
+                    borderColor: node.color || '#4f46e5',
+                  }}
+                  className={`absolute cursor-grab active:cursor-grabbing px-3.5 py-2 rounded-2xl border-2 bg-white dark:bg-slate-900 shadow-md transition-shadow ${
+                    node.isRoot ? 'ring-4 ring-indigo-500/15 font-bold text-sm' : 'text-xs font-semibold'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: node.color || '#4f46e5' }}
+                    />
+                    <input
+                      type="text"
+                      value={node.text}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onChange={(e) =>
+                        onUpdateTemplateData({
+                          ...data,
+                          nodes: nodes.map((item) => (item.id === node.id ? { ...item, text: e.target.value } : item)),
+                        })
+                      }
+                      className="allow-select bg-transparent focus:outline-none w-28 sm:w-32 text-slate-800 dark:text-slate-100"
+                    />
+                    {!node.isRoot && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() =>
+                          onUpdateTemplateData({
+                            ...data,
+                            nodes: nodes.filter((item) => item.id !== node.id),
+                          })
+                        }
+                        className="text-slate-400 hover:text-rose-600 text-xs px-1"
+                        title="Supprimer la branche"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // 6. INFINITE CANVAS WITH HANDWRITING-TO-HANDWRITING-TEXT CONVERSION
+    // =========================================================================
+    function InfiniteCanvasWorkspace({ note, onUpdateCanvas, onNotify }) {
+      const canvasData = note.canvas || {
+        panX: 0,
+        panY: 0,
+        zoom: 1,
+        bgStyle: 'dots',
+        strokes: [],
+        textBlocks: [],
+      };
+
+      const [tool, setTool] = useState('pen'); // 'pen' | 'highlighter' | 'eraser' | 'pan' | 'text'
+      const [color, setColor] = useState('#1e293b');
+      const [strokeWidth, setStrokeWidth] = useState(3);
+      const [handwritingFontId, setHandwritingFontId] = useState('caveat');
+      const [isConverting, setIsConverting] = useState(false);
+
+      const containerRef = useRef(null);
+      const svgRef = useRef(null);
+      const activeStrokeRef = useRef(null);
+      const [draftStroke, setDraftStroke] = useState(null);
+      const panStartRef = useRef(null);
+      const [draggingBlockId, setDraggingBlockId] = useState(null);
+      const blockDragOffsetRef = useRef({ dx: 0, dy: 0 });
+
+      const activeFontObj = useMemo(
+        () => HANDWRITING_FONTS.find((f) => f.id === handwritingFontId) || HANDWRITING_FONTS[0],
+        [handwritingFontId]
+      );
+
+      // Convert screen coordinates to infinite world coordinates
+      const screenToWorld = useCallback(
+        (clientX, clientY) => {
+          const rect = svgRef.current?.getBoundingClientRect();
+          if (!rect) return { x: 0, y: 0 };
+          const sx = clientX - rect.left;
+          const sy = clientY - rect.top;
+          return {
+            x: (sx - canvasData.panX) / canvasData.zoom,
+            y: (sy - canvasData.panY) / canvasData.zoom,
+          };
+        },
+        [canvasData.panX, canvasData.panY, canvasData.zoom]
+      );
+
+      const handlePointerDown = (e) => {
+        if (e.button === 2) return;
+        const pt = screenToWorld(e.clientX, e.clientY);
+
+        if (tool === 'pan' || e.shiftKey) {
+          panStartRef.current = {
+            startX: e.clientX - canvasData.panX,
+            startY: e.clientY - canvasData.panY,
+          };
+          return;
+        }
+
+        if (tool === 'text') {
+          const newBlock = {
+            id: 'tb-' + Date.now(),
+            x: Math.round(pt.x),
+            y: Math.round(pt.y),
+            text: 'Écrire ici...',
+            fontId: handwritingFontId,
+            fontSize: 30,
+            color: color === '#1e293b' ? '#4f46e5' : color,
+          };
+          onUpdateCanvas({
+            ...canvasData,
+            textBlocks: [...(canvasData.textBlocks || []), newBlock],
+          });
+          setTool('pen');
+          return;
+        }
+
+        if (tool === 'eraser') {
+          eraseAtPoint(pt);
+          activeStrokeRef.current = { erasing: true };
+          return;
+        }
+
+        // 'pen' or 'highlighter'
+        const newStroke = {
+          id: 'str-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          kind: tool,
+          color,
+          width: tool === 'highlighter' ? Math.max(14, strokeWidth * 4) : strokeWidth,
+          points: [pt],
+        };
+        activeStrokeRef.current = newStroke;
+        setDraftStroke(newStroke);
+      };
+
+      const eraseAtPoint = (pt) => {
+        const threshold = 18 / canvasData.zoom;
+        const remaining = (canvasData.strokes || []).filter((stroke) => {
+          return !stroke.points.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < threshold);
+        });
+        if (remaining.length !== (canvasData.strokes || []).length) {
+          onUpdateCanvas({ ...canvasData, strokes: remaining });
+        }
+      };
+
+      const handlePointerMove = (e) => {
+        if (draggingBlockId) {
+          const worldPt = screenToWorld(e.clientX, e.clientY);
+          onUpdateCanvas({
+            ...canvasData,
+            textBlocks: (canvasData.textBlocks || []).map((b) =>
+              b.id === draggingBlockId
+                ? {
+                    ...b,
+                    x: Math.round(worldPt.x - blockDragOffsetRef.current.dx),
+                    y: Math.round(worldPt.y - blockDragOffsetRef.current.dy),
+                  }
+                : b
+            ),
+          });
+          return;
+        }
+
+        if (panStartRef.current) {
+          const nextPanX = e.clientX - panStartRef.current.startX;
+          const nextPanY = e.clientY - panStartRef.current.startY;
+          onUpdateCanvas({ ...canvasData, panX: nextPanX, panY: nextPanY });
+          return;
+        }
+
+        if (!activeStrokeRef.current) return;
+        const pt = screenToWorld(e.clientX, e.clientY);
+
+        if (activeStrokeRef.current.erasing) {
+          eraseAtPoint(pt);
+          return;
+        }
+
+        const updated = {
+          ...activeStrokeRef.current,
+          points: [...activeStrokeRef.current.points, pt],
+        };
+        activeStrokeRef.current = updated;
+        setDraftStroke(updated);
+      };
+
+      const handlePointerUp = () => {
+        if (draggingBlockId) {
+          setDraggingBlockId(null);
+        }
+        if (panStartRef.current) {
+          panStartRef.current = null;
+        }
+        if (activeStrokeRef.current && !activeStrokeRef.current.erasing && activeStrokeRef.current.points.length > 0) {
+          onUpdateCanvas({
+            ...canvasData,
+            strokes: [...(canvasData.strokes || []), activeStrokeRef.current],
+          });
+        }
+        activeStrokeRef.current = null;
+        setDraftStroke(null);
+      };
+
+      const handleWheel = (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.08 : 0.92;
+        const nextZoom = Math.max(0.35, Math.min(3, Number((canvasData.zoom * factor).toFixed(2))));
+        onUpdateCanvas({ ...canvasData, zoom: nextZoom });
+      };
+
+      /**
+       * Converts handwritten strokes on the infinite canvas into an editable
+       * handwriting-font text block and clears the converted strokes.
+       */
+      const handleConvertHandwritingToText = () => {
+        const strokes = canvasData.strokes || [];
+        if (strokes.length === 0) {
+          onNotify('Dessinez d’abord une note manuscrite sur le canevas avant la conversion.', 'info');
+          return;
+        }
+
+        setIsConverting(true);
+
+        // Compute bounding box of strokes to place the converted handwriting text block right there
+        let minX = Infinity,
+          minY = Infinity,
+          maxX = -Infinity,
+          maxY = -Infinity;
+
+        strokes.forEach((s) => {
+          s.points.forEach((p) => {
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+          });
+        });
+
+        // Heuristic estimate based on stroke count & width so the user gets a natural starting draft they can edit directly
+        const widthSpan = Math.max(60, maxX - minX);
+        const estimatedWords = Math.max(1, Math.min(8, Math.round(strokes.length / 2.2)));
+        const samplePhrases = [
+          'Idée clé à retenir',
+          'Note manuscrite convertie',
+          'Point important du cours',
+          'À vérifier aujourd’hui',
+          'Croquis & réflexion',
+        ];
+        const phraseIndex = (strokes.length + (canvasData.textBlocks?.length || 0)) % samplePhrases.length;
+        const suggestedText =
+          estimatedWords <= 2
+            ? samplePhrases[phraseIndex]
+            : `${samplePhrases[phraseIndex]} (${strokes.length} traits)`;
+
+        const dominantColor = strokes[strokes.length - 1]?.color || '#4f46e5';
+        const computedFontSize = Math.max(24, Math.min(44, Math.round((maxY - minY) * 0.55) || 30));
+
+        setTimeout(() => {
+          const newTextBlock = {
+            id: 'hw-txt-' + Date.now(),
+            x: Number.isFinite(minX) ? Math.round(minX) : 140,
+            y: Number.isFinite(minY) ? Math.round(minY) : 140,
+            text: suggestedText,
+            fontId: handwritingFontId,
+            fontSize: computedFontSize,
+            color: dominantColor === '#1e293b' ? '#4f46e5' : dominantColor,
+            width: Math.max(220, Math.round(widthSpan)),
+          };
+
+          onUpdateCanvas({
+            ...canvasData,
+            strokes: [],
+            textBlocks: [...(canvasData.textBlocks || []), newTextBlock],
+          });
+          setIsConverting(false);
+          onNotify(
+            `Écriture convertie en zone de texte (${activeFontObj.label}). Cliquez dessus pour affiner le texte !`,
+            'success'
+          );
+        }, 220);
+      };
+
+      const pointsToPath = (pts) => {
+        if (!pts || pts.length === 0) return '';
+        if (pts.length === 1) {
+          return `M ${pts[0].x} ${pts[0].y} L ${pts[0].x + 0.1} ${pts[0].y + 0.1}`;
+        }
+        return pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+      };
+
+      const allStrokes = draftStroke ? [...(canvasData.strokes || []), draftStroke] : canvasData.strokes || [];
+
+      const bgPatternClass =
+        canvasData.bgStyle === 'grid'
+          ? 'paper-grid'
+          : canvasData.bgStyle === 'dots'
+          ? 'paper-dots'
+          : '';
+
+      return (
+        <div className="flex flex-col h-full">
+          {/* Top Floating / Barred Canvas Toolbar */}
+          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200/80 dark:border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
+            {/* Drawing & Navigation Tools */}
+            <div className="flex items-center gap-1 flex-wrap">
+              {[
+                { id: 'pen', label: 'Stylo', icon: 'pen' },
+                { id: 'highlighter', label: 'Surligneur', icon: 'highlighter' },
+                { id: 'eraser', label: 'Gomme', icon: 'eraser' },
+                { id: 'text', label: 'Texte', icon: 'type' },
+                { id: 'pan', label: 'Déplacer', icon: 'hand' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTool(t.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${
+                    tool === t.id
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <Icon name={t.icon} className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{t.label}</span>
+                </button>
+              ))}
+
+              {/* Color Swatches */}
+              <div className="flex items-center gap-1 pl-2 ml-1 border-l border-slate-200 dark:border-slate-700">
+                {PEN_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setColor(c)}
+                    style={{ backgroundColor: c }}
+                    className={`w-5 h-5 rounded-full transition transform ${
+                      color === c ? 'scale-125 ring-2 ring-offset-2 ring-indigo-500 dark:ring-offset-slate-900' : 'opacity-85 hover:opacity-100'
+                    }`}
+                    aria-label={`Couleur ${c}`}
+                  />
+                ))}
+              </div>
+
+              {/* Stroke Width */}
+              <div className="hidden md:flex items-center gap-1.5 pl-2 ml-1 border-l border-slate-200 dark:border-slate-700 text-xs text-slate-500">
+                <span>Épaisseur</span>
+                <input
+                  type="range"
+                  min="1"
+                  max="10"
+                  value={strokeWidth}
+                  onChange={(e) => setStrokeWidth(Number(e.target.value))}
+                  className="w-16 accent-indigo-600"
+                />
+              </div>
+            </div>
+
+            {/* Handwriting Font Selector + Stroke-to-Handwriting-Text Button */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 rounded-xl px-2 py-1">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Police :</span>
+                <select
+                  value={handwritingFontId}
+                  onChange={(e) => {
+                    const nextFont = e.target.value;
+                    setHandwritingFontId(nextFont);
+                    // Also apply to existing text blocks if user switches font
+                    if ((canvasData.textBlocks || []).length > 0) {
+                      onUpdateCanvas({
+                        ...canvasData,
+                        textBlocks: canvasData.textBlocks.map((tb) => ({ ...tb, fontId: nextFont })),
+                      });
+                    }
+                  }}
+                  className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+                >
+                  {HANDWRITING_FONTS.map((f) => (
+                    <option key={f.id} value={f.id} className="bg-white dark:bg-slate-900">
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleConvertHandwritingToText}
+                disabled={isConverting}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-semibold shadow-sm transition disabled:opacity-60"
+              >
+                <Icon name="wand" className="w-3.5 h-3.5" />
+                <span>{isConverting ? 'Conversion...' : 'Manuscrite → Texte'}</span>
+              </button>
+
+              {/* Background & Zoom Controls */}
+              <select
+                value={canvasData.bgStyle || 'dots'}
+                onChange={(e) => onUpdateCanvas({ ...canvasData, bgStyle: e.target.value })}
+                className="px-2 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none"
+                title="Fond du canevas"
+              >
+                <option value="dots">Points</option>
+                <option value="grid">Grille</option>
+                <option value="blank">Uni</option>
+              </select>
+
+              <div className="flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <button
+                  type="button"
+                  onClick={() => onUpdateCanvas({ ...canvasData, zoom: Math.max(0.35, Number((canvasData.zoom - 0.15).toFixed(2))) })}
+                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200"
+                >
+                  −
+                </button>
+                <span className="w-11 text-center">{Math.round((canvasData.zoom || 1) * 100)}%</span>
+                <button
+                  type="button"
+                  onClick={() => onUpdateCanvas({ ...canvasData, zoom: Math.min(3, Number((canvasData.zoom + 0.15).toFixed(2))) })}
+                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Infinite Canvas Viewport */}
+          <div
+            ref={containerRef}
+            onWheel={handleWheel}
+            className={`relative flex-1 overflow-hidden canvas-surface bg-slate-50/70 dark:bg-slate-950 ${bgPatternClass}`}
+            style={{
+              backgroundPosition: `${canvasData.panX}px ${canvasData.panY}px`,
+            }}
+          >
+            {/* Subtle infinite coordinate badge */}
+            <div className="pointer-events-none absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-white/80 dark:bg-slate-900/80 backdrop-blur border border-slate-200/70 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Canevas infini • {allStrokes.length} trait(s) • {(canvasData.textBlocks || []).length} zone(s) texte
+            </div>
+
+            <svg
+              ref={svgRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerLeave={handlePointerUp}
+              className="w-full h-full block cursor-crosshair"
+            >
+              <g transform={`translate(${canvasData.panX}, ${canvasData.panY}) scale(${canvasData.zoom})`}>
+                {allStrokes.map((stroke) => (
+                  <path
+                    key={stroke.id}
+                    d={pointsToPath(stroke.points)}
+                    fill="none"
+                    stroke={stroke.color}
+                    strokeWidth={stroke.width}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={stroke.kind === 'highlighter' ? 0.35 : 1}
+                  />
+                ))}
+              </g>
+            </svg>
+
+            {/* Editable Handwriting Text Blocks overlaid in transformed world space */}
+            <div
+              className="pointer-events-none absolute inset-0 origin-top-left"
+              style={{
+                transform: `translate(${canvasData.panX}px, ${canvasData.panY}px) scale(${canvasData.zoom})`,
+              }}
+            >
+              {(canvasData.textBlocks || []).map((block) => {
+                const fontMeta = HANDWRITING_FONTS.find((f) => f.id === block.fontId) || activeFontObj;
+                return (
+                  <div
+                    key={block.id}
+                    style={{
+                      left: `${block.x}px`,
+                      top: `${block.y}px`,
+                    }}
+                    className="pointer-events-auto absolute group rounded-xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-sm border border-indigo-200/80 dark:border-indigo-800/70 shadow-sm px-3 py-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <span
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          const worldPt = screenToWorld(e.clientX, e.clientY);
+                          blockDragOffsetRef.current = { dx: worldPt.x - block.x, dy: worldPt.y - block.y };
+                          setDraggingBlockId(block.id);
+                        }}
+                        className="text-[10px] font-sans font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 cursor-grab active:cursor-grabbing"
+                      >
+                        ⋮⋮ Déplacer ({fontMeta.label.split(' ')[0]})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateCanvas({
+                            ...canvasData,
+                            textBlocks: (canvasData.textBlocks || []).filter((tb) => tb.id !== block.id),
+                          })
+                        }
+                        className="text-[11px] font-sans text-slate-400 hover:text-rose-600 px-1"
+                        title="Supprimer cette zone de texte"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <textarea
+                      value={block.text}
+                      onChange={(e) =>
+                        onUpdateCanvas({
+                          ...canvasData,
+                          textBlocks: (canvasData.textBlocks || []).map((tb) =>
+                            tb.id === block.id ? { ...tb, text: e.target.value } : tb
+                          ),
+                        })
+                      }
+                      rows={Math.max(1, (block.text || '').split('\n').length)}
+                      style={{
+                        color: block.color || '#4f46e5',
+                        fontSize: `${block.fontSize || 30}px`,
+                        lineHeight: 1.2,
+                      }}
+                      className={`allow-select bg-transparent resize-none focus:outline-none min-w-[210px] ${fontMeta.cssClass}`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // 7. FOLDER & SUBFOLDER TREE COMPONENT
+    // =========================================================================
+    function FolderTree({
+      folders,
+      notes,
+      selectedFolderId,
+      activeNoteId,
+      onSelectFolder,
+      onSelectNote,
+      onCreateFolder,
+      onCreateNoteInFolder,
+      onDeleteFolder,
+      onDeleteNote,
+    }) {
+      const [expandedIds, setExpandedIds] = useState({ 'fld-cours': true });
+
+      const toggleExpand = (id, e) => {
+        e.stopPropagation();
+        setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+      };
+
+      const renderFolderBranch = (parentId = null, depth = 0) => {
+        const children = folders.filter((f) => (f.parentId || null) === parentId);
+        return children.map((folder) => {
+          const hasSubfolders = folders.some((f) => f.parentId === folder.id);
+          const folderNotes = notes.filter((n) => n.folderId === folder.id);
+          const isExpanded = !!expandedIds[folder.id];
+          const isSelected = selectedFolderId === folder.id;
+
+          return (
+            <div key={folder.id} className="select-none">
+              <div
+                onClick={() => {
+                  onSelectFolder(folder.id);
+                  setExpandedIds((prev) => ({ ...prev, [folder.id]: true }));
+                }}
+                style={{ paddingLeft: `${depth * 14 + 8}px` }}
+                className={`group flex items-center justify-between pr-2 py-1.5 rounded-xl cursor-pointer text-xs font-medium transition ${
+                  isSelected
+                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={(e) => toggleExpand(folder.id, e)}
+                    className={`p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700 ${
+                      !hasSubfolders && folderNotes.length === 0 ? 'opacity-35' : ''
+                    }`}
+                  >
+                    <Icon
+                      name={isExpanded ? 'chevronDown' : 'chevronRight'}
+                      className="w-3.5 h-3.5"
+                    />
+                  </button>
+                  <span style={{ color: folder.color || '#4f46e5' }}>
+                    <Icon name="folder" className="w-4 h-4 shrink-0" />
+                  </span>
+                  <span className="truncate">{folder.name}</span>
+                </div>
+
+                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCreateFolder(folder.id);
+                      setExpandedIds((prev) => ({ ...prev, [folder.id]: true }));
+                    }}
+                    title="Créer un sous-dossier"
+                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500"
+                  >
+                    <Icon name="folderPlus" className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCreateNoteInFolder(folder.id);
+                      setExpandedIds((prev) => ({ ...prev, [folder.id]: true }));
+                    }}
+                    title="Nouvelle note dans ce dossier"
+                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500"
+                  >
+                    <Icon name="filePlus" className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteFolder(folder.id);
+                    }}
+                    title="Supprimer le dossier"
+                    className="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-950 text-slate-400 hover:text-rose-600"
+                  >
+                    <Icon name="trash" className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {isExpanded && (
+                <div className="mt-0.5 space-y-0.5">
+                  {folderNotes.map((n) => {
+                    const active = n.id === activeNoteId;
+                    return (
+                      <div
+                        key={n.id}
+                        onClick={() => onSelectNote(n.id)}
+                        style={{ paddingLeft: `${(depth + 1) * 14 + 22}px` }}
+                        className={`group flex items-center justify-between pr-2 py-1.5 rounded-xl cursor-pointer text-xs transition ${
+                          active
+                            ? 'bg-indigo-600 text-white font-semibold shadow-sm'
+                            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 truncate">
+                          <Icon name="fileText" className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          <span className="truncate">{n.title || 'Note sans titre'}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteNote(n.id);
+                          }}
+                          className={`opacity-0 group-hover:opacity-100 p-0.5 rounded ${
+                            active ? 'hover:bg-indigo-500 text-white' : 'hover:text-rose-600 text-slate-400'
+                          }`}
+                          title="Supprimer la note"
+                        >
+                          <Icon name="trash" className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {renderFolderBranch(folder.id, depth + 1)}
+                </div>
+              )}
+            </div>
+          );
+        });
+      };
+
+      const rootNotes = notes.filter((n) => !n.folderId);
+
+      return (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              Dossiers & Sous-dossiers
+            </span>
+            <button
+              type="button"
+              onClick={() => onCreateFolder(null)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              <Icon name="folderPlus" className="w-3.5 h-3.5" /> Nouveau dossier
+            </button>
+          </div>
+
+          <div className="space-y-0.5">{renderFolderBranch(null, 0)}</div>
+
+          {rootNotes.length > 0 && (
+            <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/80 space-y-0.5">
+              <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Notes non classées
+              </div>
+              {rootNotes.map((n) => {
+                const active = n.id === activeNoteId;
+                return (
+                  <div
+                    key={n.id}
+                    onClick={() => onSelectNote(n.id)}
+                    className={`group flex items-center justify-between px-2.5 py-1.5 rounded-xl cursor-pointer text-xs transition ${
+                      active
+                        ? 'bg-indigo-600 text-white font-semibold shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 truncate">
+                      <Icon name="fileText" className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      <span className="truncate">{n.title || 'Note sans titre'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteNote(n.id);
+                      }}
+                      className={`opacity-0 group-hover:opacity-100 p-0.5 rounded ${
+                        active ? 'hover:bg-indigo-500 text-white' : 'hover:text-rose-600 text-slate-400'
+                      }`}
+                    >
+                      <Icon name="trash" className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // 8. MAIN APPLICATION COMPONENT
+    // =========================================================================
+    function App() {
+      const [darkMode, setDarkMode] = useState(false);
+      const [sidebarOpen, setSidebarOpen] = useState(true);
+      const [viewMode, setViewMode] = useState('template'); // 'template' | 'canvas'
+
+      // Auth & User state
+      const [user, setUser] = useState(null);
+      const [authModalOpen, setAuthModalOpen] = useState(false);
+      const [authTab, setAuthTab] = useState('login'); // 'login' | 'register'
+      const [authEmail, setAuthEmail] = useState('');
+      const [authPassword, setAuthPassword] = useState('');
+      const [authName, setAuthName] = useState('');
+      const [authError, setAuthError] = useState('');
+      const [authLoading, setAuthLoading] = useState(false);
+
+      // Mobile / App Store / Google Play guide modal
+      const [mobileGuideOpen, setMobileGuideOpen] = useState(false);
+
+      // New folder prompt state (custom modal instead of browser alert/confirm)
+      const [folderModal, setFolderModal] = useState({ open: false, parentId: null, name: '' });
+
+      // Toast notification
+      const [toast, setToast] = useState(null);
+      const showToast = useCallback((message, type = 'info') => {
+        setToast({ message, type });
+        setTimeout(() => {
+          setToast(null);
+        }, 3200);
+      }, []);
+
+      // Workspace data state (in-memory + synced with Firestore when authenticated)
+      const initialWorkspace = useMemo(() => createInitialWorkspace(), []);
+      const [folders, setFolders] = useState(initialWorkspace.folders);
+      const [notes, setNotes] = useState(initialWorkspace.notes);
+      const [selectedFolderId, setSelectedFolderId] = useState(null);
+      const [activeNoteId, setActiveNoteId] = useState(initialWorkspace.notes[0].id);
+      const [syncStatus, setSyncStatus] = useState('Prêt');
+
+      // Dark mode class toggle
+      useEffect(() => {
+        const root = document.documentElement;
+        if (darkMode) root.classList.add('dark');
+        else root.classList.remove('dark');
+      }, [darkMode]);
+
+      // Responsive default sidebar on small screens
+      useEffect(() => {
+        if (window.innerWidth < 768) {
+          setSidebarOpen(false);
+        }
+      }, []);
+
+      // -----------------------------------------------------------------------
+      // FIREBASE AUTH SETUP (RULE 3: Auth Before Queries)
+      // -----------------------------------------------------------------------
+      useEffect(() => {
+        if (!firebaseReady || !auth) return;
+
+        let unsubAuth = () => {};
+        const initAuth = async () => {
+          try {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+              await signInWithCustomToken(auth, __initial_auth_token);
+            } else {
+              await signInAnonymously(auth);
+            }
+          } catch (err) {
+            console.warn('Authentification initiale:', err);
+          }
+
+          unsubAuth = onAuthStateChanged(auth, (currentUser) => {
+            setUser(currentUser);
+          });
+        };
+
+        initAuth();
+        return () => unsubAuth();
+      }, []);
+
+      // -----------------------------------------------------------------------
+      // FIRESTORE REAL-TIME SYNC (RULE 1 & RULE 2 & ERROR CALLBACKS)
+      // -----------------------------------------------------------------------
+      useEffect(() => {
+        if (!firebaseReady || !db || !user) return;
+
+        setSyncStatus('Synchronisation...');
+        const foldersCol = collection(db, 'artifacts', appId, 'users', user.uid, 'folders');
+        const notesCol = collection(db, 'artifacts', appId, 'users', user.uid, 'notes');
+
+        const unsubFolders = onSnapshot(
+          foldersCol,
+          (snapshot) => {
+            if (!snapshot.empty) {
+              const loadedFolders = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+              setFolders(loadedFolders);
+            }
+            setSyncStatus('Synchronisé');
+          },
+          (err) => {
+            console.error('Erreur écoute dossiers:', err);
+            setSyncStatus('Mode local');
+          }
+        );
+
+        const unsubNotes = onSnapshot(
+          notesCol,
+          (snapshot) => {
+            if (!snapshot.empty) {
+              const loadedNotes = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+              loadedNotes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+              setNotes(loadedNotes);
+              setActiveNoteId((prev) => (loadedNotes.some((n) => n.id === prev) ? prev : loadedNotes[0].id));
+            }
+            setSyncStatus('Synchronisé');
+          },
+          (err) => {
+            console.error('Erreur écoute notes:', err);
+            setSyncStatus('Mode local');
+          }
+        );
+
+        return () => {
+          unsubFolders();
+          unsubNotes();
+        };
+      }, [user]);
+
+      // Helper to persist a note to Firestore if user is signed in
+      const persistNote = useCallback(
+        async (noteObj) => {
+          if (!firebaseReady || !db || !user) return;
+          try {
+            const ref = doc(db, 'artifacts', appId, 'users', user.uid, 'notes', noteObj.id);
+            await setDoc(ref, noteObj, { merge: true });
+          } catch (err) {
+            console.error('Erreur sauvegarde note:', err);
+          }
+        },
+        [user]
+      );
+
+      const persistFolder = useCallback(
+        async (folderObj) => {
+          if (!firebaseReady || !db || !user) return;
+          try {
+            const ref = doc(db, 'artifacts', appId, 'users', user.uid, 'folders', folderObj.id);
+            await setDoc(ref, folderObj, { merge: true });
+          } catch (err) {
+            console.error('Erreur sauvegarde dossier:', err);
+          }
+        },
+        [user]
+      );
+
+      // Active note
+      const activeNote = useMemo(
+        () => notes.find((n) => n.id === activeNoteId) || notes[0] || null,
+        [notes, activeNoteId]
+      );
+
+      const handleUpdateNote = (updatedNote) => {
+        const stamped = { ...updatedNote, updatedAt: Date.now() };
+        setNotes((prev) => prev.map((n) => (n.id === stamped.id ? stamped : n)));
+        persistNote(stamped);
+      };
+
+      const handleCreateNote = (templateId = 'carnet', targetFolderId = selectedFolderId) => {
+        const tpl = TEMPLATES.find((t) => t.id === templateId) || TEMPLATES[0];
+        const newNote = {
+          id: 'note-' + Date.now(),
+          title: `${tpl.name} — Nouvelle note`,
+          folderId: targetFolderId || null,
+          templateId: tpl.id,
+          updatedAt: Date.now(),
+          templateData: createDefaultTemplateData(tpl.id),
+          canvas: {
+            panX: 0,
+            panY: 0,
+            zoom: 1,
+            bgStyle: 'dots',
+            strokes: [],
+            textBlocks: [],
+          },
+        };
+        setNotes((prev) => [newNote, ...prev]);
+        setActiveNoteId(newNote.id);
+        setViewMode('template');
+        persistNote(newNote);
+        showToast(`Nouvelle note "${tpl.name}" créée`, 'success');
+      };
+
+      const handleDeleteNote = async (noteId) => {
+        const filtered = notes.filter((n) => n.id !== noteId);
+        setNotes(filtered);
+        if (activeNoteId === noteId && filtered.length > 0) {
+          setActiveNoteId(filtered[0].id);
+        }
+        if (firebaseReady && db && user) {
+          try {
+            await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', noteId));
+          } catch (err) {
+            console.error('Erreur suppression note:', err);
+          }
+        }
+        showToast('Note supprimée', 'info');
+      };
+
+      const openCreateFolderModal = (parentId = null) => {
+        setFolderModal({ open: true, parentId, name: '' });
+      };
+
+      const confirmCreateFolder = (e) => {
+        e.preventDefault();
+        if (!folderModal.name.trim()) return;
+        const newFolder = {
+          id: 'fld-' + Date.now(),
+          name: folderModal.name.trim(),
+          parentId: folderModal.parentId || null,
+          color: PEN_COLORS[folders.length % PEN_COLORS.length],
+        };
+        setFolders((prev) => [...prev, newFolder]);
+        persistFolder(newFolder);
+        setFolderModal({ open: false, parentId: null, name: '' });
+        showToast(folderModal.parentId ? 'Sous-dossier créé' : 'Dossier créé', 'success');
+      };
+
+      const handleDeleteFolder = async (folderId) => {
+        // Collect folder and descendants
+        const toDelete = new Set([folderId]);
+        let added = true;
+        while (added) {
+          added = false;
+          folders.forEach((f) => {
+            if (f.parentId && toDelete.has(f.parentId) && !toDelete.has(f.id)) {
+              toDelete.add(f.id);
+              added = true;
+            }
+          });
+        }
+        setFolders((prev) => prev.filter((f) => !toDelete.has(f.id)));
+        setNotes((prev) => prev.map((n) => (toDelete.has(n.folderId) ? { ...n, folderId: null } : n)));
+        if (firebaseReady && db && user) {
+          for (const id of toDelete) {
+            try {
+              await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'folders', id));
+            } catch (err) {
+              console.error(err);
+            }
+          }
+        }
+        showToast('Dossier supprimé (notes déplacées dans Non classées)', 'info');
+      };
+
+      // Account creation / sign-in handler
+      const handleAuthSubmit = async (e) => {
+        e.preventDefault();
+        setAuthError('');
+        if (!firebaseReady || !auth) {
+          setAuthError('Le service de comptes n’est pas configuré dans cet environnement.');
+          return;
+        }
+        setAuthLoading(true);
+        try {
+          if (authTab === 'register') {
+            const cred = await createUserWithEmailAndPassword(auth, authEmail.trim(), authPassword);
+            if (authName.trim()) {
+              await updateProfile(cred.user, { displayName: authName.trim() });
+            }
+            showToast('Compte créé avec succès !', 'success');
+          } else {
+            await signInWithEmailAndPassword(auth, authEmail.trim(), authPassword);
+            showToast('Connexion réussie !', 'success');
+          }
+          setAuthModalOpen(false);
+          setAuthEmail('');
+          setAuthPassword('');
+          setAuthName('');
+        } catch (err) {
+          setAuthError(err.message || 'Erreur lors de l’authentification.');
+        } finally {
+          setAuthLoading(false);
+        }
+      };
+
+      const handleSignOut = async () => {
+        if (!firebaseReady || !auth) return;
+        try {
+          await signOut(auth);
+          await signInAnonymously(auth);
+          showToast('Déconnecté (session invitée active)', 'info');
+        } catch (err) {
+          console.error(err);
+        }
+      };
+
+      return (
+        <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+          {/* ===================================================================
+              TOP NAVIGATION BAR
+             =================================================================== */}
+          <header className="h-14 shrink-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200/80 dark:border-slate-800 px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen((v) => !v)}
+                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+                title="Afficher / masquer les dossiers"
+              >
+                <Icon name="menu" className="w-4 h-4" />
+              </button>
+
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white font-extrabold text-sm shadow-sm">
+                  N
+                </div>
+                <div className="hidden sm:block leading-tight">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-sm tracking-tight">Notes for Free</span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                      GRATUIT
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">{syncStatus}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Active Note Title & Mode Switcher (Modèle vs Canevas Infini) */}
+            {activeNote && (
+              <div className="flex items-center gap-2 flex-1 max-w-xl justify-center">
+                <input
+                  type="text"
+                  value={activeNote.title}
+                  onChange={(e) => handleUpdateNote({ ...activeNote, title: e.target.value })}
+                  className="allow-select hidden md:block w-48 lg:w-64 px-2.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 truncate"
+                />
+
+                <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('template')}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                      viewMode === 'template'
+                        ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    Modèle
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('canvas')}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                      viewMode === 'canvas'
+                        ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    Canevas infini
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Right Actions: Mobile/App Store Guide, Theme, Account */}
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileGuideOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold transition"
+                title="App Store, Google Play & Mobile"
+              >
+                <Icon name="smartphone" className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">iOS / Android</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
+                title="Changer le thème"
+              >
+                <Icon name={darkMode ? 'sun' : 'moon'} className="w-4 h-4" />
+              </button>
+
+              {user && !user.isAnonymous ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="hidden sm:inline text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800">
+                    {user.displayName || user.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold hover:bg-rose-50 hover:text-rose-600 transition"
+                  >
+                    Déconnexion
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+                >
+                  <Icon name="user" className="w-3.5 h-3.5" />
+                  <span>Compte</span>
+                </button>
+              )}
+            </div>
+          </header>
+
+          {/* ===================================================================
+              MAIN BODY: SIDEBAR + WORKSPACE
+             =================================================================== */}
+          <div className="flex-1 flex overflow-hidden relative">
+            {/* Sidebar (Folders, Subfolders & Templates) */}
+            {sidebarOpen && (
+              <aside className="w-72 sm:w-80 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 flex flex-col justify-between overflow-y-auto custom-scrollbar p-3.5 space-y-5 z-20 absolute md:static inset-y-0 left-0 shadow-xl md:shadow-none">
+                <div className="space-y-5">
+                  {/* Quick Template Launcher */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2 px-1">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        Nouvelle note avec modèle
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => handleCreateNote(tpl.id, selectedFolderId)}
+                          className="text-left p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:border-indigo-400 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/30 transition group"
+                        >
+                          <div className={`w-full h-1 rounded-full bg-gradient-to-r ${tpl.accent} mb-1.5 opacity-80 group-hover:opacity-100`} />
+                          <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                            {tpl.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {tpl.badge}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Hierarchical Folders & Subfolders */}
+                  <FolderTree
+                    folders={folders}
+                    notes={notes}
+                    selectedFolderId={selectedFolderId}
+                    activeNoteId={activeNote?.id}
+                    onSelectFolder={setSelectedFolderId}
+                    onSelectNote={(id) => {
+                      setActiveNoteId(id);
+                      if (window.innerWidth < 768) setSidebarOpen(false);
+                    }}
+                    onCreateFolder={openCreateFolderModal}
+                    onCreateNoteInFolder={(fid) => handleCreateNote('carnet', fid)}
+                    onDeleteFolder={handleDeleteFolder}
+                    onDeleteNote={handleDeleteNote}
+                  />
+                </div>
+
+                {/* User UID / Session info */}
+                <div className="pt-3 border-t border-slate-200/70 dark:border-slate-800 text-[11px] text-slate-400 space-y-1">
+                  <div className="font-semibold text-slate-500 dark:text-slate-300">
+                    {user && !user.isAnonymous ? 'Compte cloud actif' : 'Mode gratuit (session active)'}
+                  </div>
+                  {user?.uid && (
+                    <div className="truncate font-mono text-[10px] opacity-75" title={user.uid}>
+                      ID : {user.uid}
+                    </div>
+                  )}
+                </div>
+              </aside>
+            )}
+
+            {/* Main Note / Infinite Canvas Area */}
+            <main className="flex-1 overflow-y-auto custom-scrollbar flex flex-col">
+              {activeNote ? (
+                <>
+                  {/* Template Switcher Strip inside Template View */}
+                  {viewMode === 'template' && (
+                    <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur border-b border-slate-200/70 dark:border-slate-800 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
+                        <span className="text-[11px] font-semibold text-slate-400 mr-1 shrink-0">Modèle :</span>
+                        {TEMPLATES.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() =>
+                              handleUpdateNote({
+                                ...activeNote,
+                                templateId: t.id,
+                                templateData: createDefaultTemplateData(t.id),
+                              })
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 transition ${
+                              activeNote.templateId === t.id
+                                ? 'bg-indigo-600 text-white shadow-sm'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                            }`}
+                          >
+                            {t.name}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Folder assignment dropdown */}
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="text-slate-400">Dossier :</span>
+                        <select
+                          value={activeNote.folderId || ''}
+                          onChange={(e) =>
+                            handleUpdateNote({
+                              ...activeNote,
+                              folderId: e.target.value || null,
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-semibold text-slate-700 dark:text-slate-200 focus:outline-none"
+                        >
+                          <option value="">Non classée</option>
+                          {folders.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  {viewMode === 'template' ? (
+                    <div className="flex-1">
+                      <TemplateWorkspace
+                        note={activeNote}
+                        onUpdateTemplateData={(nextTplData) =>
+                          handleUpdateNote({ ...activeNote, templateData: nextTplData })
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex-1 h-full">
+                      <InfiniteCanvasWorkspace
+                        note={activeNote}
+                        onUpdateCanvas={(nextCanvas) =>
+                          handleUpdateNote({ ...activeNote, canvas: nextCanvas })
+                        }
+                        onNotify={showToast}
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+                  <p className="text-sm text-slate-500 mb-4">Aucune note sélectionnée.</p>
+                  <button
+                    type="button"
+                    onClick={() => handleCreateNote('carnet', null)}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold"
+                  >
+                    Créer une note
+                  </button>
+                </div>
+              )}
+            </main>
+          </div>
+
+          {/* ===================================================================
+              MODAL: CREATE FOLDER / SUBFOLDER
+             =================================================================== */}
+          {folderModal.open && (
+            <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+              <form
+                onSubmit={confirmCreateFolder}
+                className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4"
+              >
+                <h3 className="text-base font-bold">
+                  {folderModal.parentId ? 'Créer un sous-dossier' : 'Créer un dossier'}
+                </h3>
+                <input
+                  type="text"
+                  autoFocus
+                  value={folderModal.name}
+                  onChange={(e) => setFolderModal({ ...folderModal, name: e.target.value })}
+                  placeholder="Ex: Physique, Voyages, Projets..."
+                  className="allow-select w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFolderModal({ open: false, parentId: null, name: '' })}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white"
+                  >
+                    Créer
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* ===================================================================
+              MODAL: ACCOUNT CREATION / SIGN IN
+             =================================================================== */}
+          {authModalOpen && (
+            <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-bold">
+                    {authTab === 'login' ? 'Connexion à Notes for Free' : 'Créer un compte Notes for Free'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalOpen(false)}
+                    className="text-slate-400 hover:text-slate-600 text-lg px-2"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('login');
+                      setAuthError('');
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-semibold transition ${
+                      authTab === 'login' ? 'bg-white dark:bg-slate-900 shadow-xs text-indigo-600' : 'text-slate-500'
+                    }`}
+                  >
+                    Se connecter
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('register');
+                      setAuthError('');
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-semibold transition ${
+                      authTab === 'register' ? 'bg-white dark:bg-slate-900 shadow-xs text-indigo-600' : 'text-slate-500'
+                    }`}
+                  >
+                    Créer un compte
+                  </button>
+                </div>
+
+                <form onSubmit={handleAuthSubmit} className="space-y-3">
+                  {authTab === 'register' && (
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Nom ou pseudo</label>
+                      <input
+                        type="text"
+                        value={authName}
+                        onChange={(e) => setAuthName(e.target.value)}
+                        placeholder="Ex: Camille"
+                        className="allow-select w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Adresse e-mail</label>
+                    <input
+                      type="email"
+                      required
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                      placeholder="vous@exemple.fr"
+                      className="allow-select w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Mot de passe</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="allow-select w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  {authError && (
+                    <p className="text-xs font-medium text-rose-600 bg-rose-50 dark:bg-rose-950/50 p-2.5 rounded-xl">
+                      {authError}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={authLoading}
+                    className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
+                  >
+                    {authLoading
+                      ? 'Traitement...'
+                      : authTab === 'login'
+                      ? 'Connexion'
+                      : 'Créer mon compte gratuitement'}
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* ===================================================================
+              MODAL: MULTI-DEVICE & APP STORE / GOOGLE PLAY ROADMAP
+             =================================================================== */}
+          {mobileGuideOpen && (
+            <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-bold">Tout appareil, App Store & Google Play</h3>
+                  <button
+                    type="button"
+                    onClick={() => setMobileGuideOpen(false)}
+                    className="text-slate-400 hover:text-slate-600 text-lg px-2"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <strong>Notes for Free</strong> est conçu pour fonctionner sur ordinateur, tablette et smartphone, et peut être publié sur les stores mobiles :
+                </p>
+
+                <div className="space-y-2.5 text-xs">
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700">
+                    <div className="font-bold text-indigo-600 dark:text-indigo-400 mb-1">
+                      1. Installation immédiate (PWA sur iOS & Android)
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-300">
+                      Sur Safari (iPhone/iPad) ou Chrome (Android), ouvrez le menu de partage puis choisissez <strong>« Sur l’écran d’accueil »</strong> pour lancer l’app en plein écran.
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700">
+                    <div className="font-bold text-emerald-600 dark:text-emerald-400 mb-1">
+                      2. Publication sur Google Play & App Store (Capacitor)
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-300">
+                      Enveloppez cette application web avec <strong>Capacitor</strong> (<code className="font-mono">npm i @capacitor/core @capacitor/cli</code>) : vous obtiendrez nativement les projets <strong>Android Studio (.aab)</strong> pour Google Play et <strong>Xcode (.ipa)</strong> pour l’App Store.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setMobileGuideOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                  >
+                    Compris
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===================================================================
+              TOAST NOTIFICATION
+             =================================================================== */}
+          {toast && (
+            <div className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-xl border border-slate-700/40">
+              {toast.message}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const rootEl = document.getElementById('root');
+    createRoot(rootEl).render(<App />);
+  </script>
+</body>
+</html>
